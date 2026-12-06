@@ -19,8 +19,8 @@ Demo is generated, not market data. To start live public feeds: stop demo, run `
 - Route table compares directed buy and sell on different venues using depth-weighted ask/bid for the chosen size. Filters for asset, quantity, net edge, confidence, currency and route class; feed status and age.
 - Reference FX: ECB daily EUR-base rates, dated and aged out after 96 hours. USD conversion = USD/EUR divided by quote/EUR. EUR conversion = 1/(quote/EUR). Missing currencies and USDT remain native, not assumed to equal USD. No executable currency cross is assumed.
 - Candidate markets: Kraken, Coinbase, Bitstamp, Bitvavo, bitFlyer, Upbit, Bitso, Independent Reserve, Luno, Bitbns, Binance. Market availability, geographies, account eligibility, quote currency, rate limits and fees must be verified. The loader detects absent/inactive spot symbols. It reports connection errors instead of filling gaps with fabricated prices.
-- Public CCXT Pro order book streams where available; REST fallback only if the exchange has no supported streaming method. 20 depth levels stored. Stream reconnect with backoff, timestamps, receive-time age and skew; native adapter integrity checks and sequence verification are a production requirement.
-- Data saved into SQLite every 2s with 14-day retention, UTC epoch seconds. Replay last 1/6/24 hours. For production store compressed event logs in object storage, with partitions by exchange/pair/day. Two-second snapshots are insufficient for subsecond execution analysis; do not represent as tick-level data.
+- Public CCXT Pro order book streams where available; REST fallback if streaming is unsupported or repeatedly fails; periodically retry streaming, and reject slow/invalid books. 20 depth levels stored. Stream reconnect with backoff, timestamps, receive-time age and skew; native adapter integrity checks and sequence verification are a production requirement.
+- Compressed snapshots saved into SQLite every 2s with 14-day retention, UTC epoch seconds. Replay last 1/6/24 hours. For production store compressed event logs in object storage, with partitions by exchange/pair/day. Two-second snapshots are insufficient for subsecond execution analysis; do not represent as tick-level data.
 
 ## Model
 At quantity Q, walk asks for the entire buy cost C and bids for the entire sell proceeds S. Reject insufficient observed depth, invalid crossed book, stale feed and excess receive-time skew. Convert to USD with relevant reference FX. Gross = S/C - 1. Net = S(1 - sell fee) - C(1 + buy fee) - C(buffer + rebalance reserve). No duplicated slippage deduction: price impact is already included in the walked depth. Defaults are illustrative 30 bps per leg, 10 bps buffer and 10 bps rebalance reserve; set venue-specific fees for research. Actual fees depend on account tier, base/quote fee currency etc. Reserve is a rough estimate, not a guaranteed rebalancing cost.
@@ -52,10 +52,13 @@ No live trade permissions or active keys in the current build. Do not add withdr
 | M5 Pilot | Small controlled live canary | manual signoff for venue/accounts, exposure, notional, drawdown and monitoring; no withdrawals |
 | M6 24/7 | VPS production ops | restart, health probe, alerting, UTC NTP, encrypted secrets, backups, rollback and observed uptime |
 
-Repository: `brownyash/arb-qi`. Run `python -m unittest discover -s tests -v`. CI tests pure calculation and paper ledger on pushes and PRs. Pin & scan dependencies before production, test real exchange connections and API behavior. Dependency install and live networking not validated in the build environment.
+Repository: `brownyash/arb-qi`. Run `python -m unittest discover -s tests -v`. CI tests pure calculation and paper ledger on pushes and PRs. Pin & scan dependencies before production, test real exchange connections and API behavior. See the separate [deployment runbook](docs/DEPLOYMENT.md) and the public feed validation workflow for measured environment-specific results. A successful demo test is not proof of live connectivity.
 ## Sources / primary technical docs
 - https://docs.ccxt.com/docs/pro-manual
 - https://docs.ccxt.com/docs/manual
 - https://docs-legacy.kraken.com/api/docs/websocket-v2/book/
 - https://help.coinbase.com/en/developer-platform/websocket-feeds/advanced-trade
 - https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.eu.html
+
+## Phase 2: feed health
+Strict ordered, finite, positive, uncrossed depth snapshots; stale timestamps reject admission. The dashboard displays not-ready if comparable coverage, FX or storage is missing. REST-only adapters are supported where installed. Read the [deployment runbook](docs/DEPLOYMENT.md). Snapshots are compressed, old plain JSON rows remain readable, and a disk-space floor stops writes and makes readiness fail. No actual order submission exists.

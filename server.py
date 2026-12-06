@@ -1,15 +1,21 @@
-import argparse, asyncio, json, logging, os, sqlite3, time, urllib.request, xml.etree.ElementTree as ET
+import asyncio, json, logging, os, shutil, sqlite3, time, urllib.request, xml.etree.ElementTree as ET, zlib
 from pathlib import Path
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Query, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from engine import calculate
 from paper import PaperLedger
+from market_data import normalized_book, coverage
 
 ROOT=Path(__file__).parent
-CONFIG=json.loads((ROOT/"config.json").read_text())
+CONFIG=json.loads(Path(os.getenv("QI_CONFIG",str(ROOT/"config.json"))).read_text())
+if os.getenv("QI_EXCHANGES"):
+    requested={name.strip() for name in os.environ["QI_EXCHANGES"].split(",") if name.strip()}
+    unknown=requested-CONFIG["markets"].keys()
+    if unknown: raise ValueError("Unknown configured exchanges: "+", ".join(sorted(unknown)))
+    CONFIG["markets"]={name:markets for name,markets in CONFIG["markets"].items() if name in requested}
 DB=Path(os.getenv("QI_DB","data/snapshots.db"))
-BOOKS={}; HEALTH={}; FX={}; DEMO=os.getenv("QI_DEMO")=="1"
+BOOKS={}; HEALTH={}; FX={}; STORAGE={"last_write":None,"error":None}; DEMO=os.getenv("QI_DEMO")=="1"
 logging.basicConfig(level=logging.INFO)
 log=logging.getLogger("qi")
 
@@ -22,9 +28,22 @@ def db():
     return c
 
 def save(now, books, fx):
-    with db() as c:
-        c.execute("INSERT INTO snapshots(ts,demo,payload) VALUES (?,?,?)",(now,int(DEMO),json.dumps({"books":books,"fx":fx})))
-        c.execute("DELETE FROM snapshots WHERE ts < ?",(now-CONFIG["retention_days"]*86400,))
+    DB.parent.mkdir(parents=True,exist_ok=True)
+    minimum=int(CONFIG.get("min_free_disk_mb",512))*1024*1024
+    if shutil.disk_usage(DB.parent).free < minimum:
+        raise RuntimeError("snapshot disk free space below configured minimum")
+    payload=zlib.compress(json.dumps({"books":books,"fx":fx},separators=(",",":"),allow_nan=False).encode(),level=3)
+    c=db()
+    try:
+        with c:
+            c.execute("INSERT INTO snapshots(ts,demo,payload) VALUES (?,?,?)",(now,int(DEMO),payload))
+            c.execute("DELETE FROM snapshots WHERE ts < ?",(now-CONFIG["retention_days"]*86400,))
+    finally:
+        c.close()
+
+def decode_snapshot(payload):
+    # Old MVP databases have uncompressed JSON strings; new rows have compressed bytes.
+    return json.loads(zlib.decompress(payload) if isinstance(payload,bytes) else payload)
 
 def fx_request():
     url="https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
@@ -37,46 +56,72 @@ def fx_request():
 
 async def fx_task():
     while True:
-        try: FX.update(await asyncio.to_thread(fx_request))
+        try:
+            fresh_fx=await asyncio.to_thread(fx_request)
+            FX.clear();FX.update(fresh_fx)
         except Exception as e: log.warning("FX unavailable: %s",type(e).__name__)
         await asyncio.sleep(900)
 
 async def exchange_task(name,symbols):
-    import ccxt.pro as ccxt
+    import ccxt.pro as ccxt_ws
+    import ccxt.async_support as ccxt_rest
     ex=None
+    keys=[name+":"+symbol for symbol in symbols]
+    for k in keys: HEALTH[k]="loading markets"
     try:
-        ex=getattr(ccxt,name)({"enableRateLimit":True,"timeout":10000})
-        await ex.load_markets()
+        adapter=getattr(ccxt_ws,name,None) or getattr(ccxt_rest,name,None)
+        if adapter is None:
+            for k in keys: HEALTH[k]="adapter unsupported in installed CCXT"
+            return
+        ex=adapter({"enableRateLimit":True,"timeout":10000,
+                    "options":{"defaultType":"spot"}})
+        await asyncio.wait_for(ex.load_markets(),timeout=45)
         async def watch(symbol):
-            asset,quote=symbol.split("/")
-            market=ex.markets.get(symbol,{})
             k=name+":"+symbol
+            market=ex.markets.get(symbol,{})
             if not market.get("spot") or market.get("active") is False:
                 HEALTH[k]="unsupported / inactive"; return
             failures=0
+            ws_failures=0
+            next_ws=0
+            supports_ws=bool(ex.has.get("watchOrderBook"))
+            supports_rest=bool(ex.has.get("fetchOrderBook"))
+            if not supports_ws and not supports_rest:
+                HEALTH[k]="no public book method";return
             while True:
+                ws=supports_ws and (not supports_rest or time.monotonic()>=next_ws)
                 try:
-                    ws=bool(ex.has.get("watchOrderBook"))
+                    started=time.monotonic()
                     if ws: raw=await asyncio.wait_for(ex.watch_order_book(symbol),timeout=30)
                     else: raw=await asyncio.wait_for(ex.fetch_order_book(symbol),timeout=15)
-                    stamp=raw.get("timestamp")
-                    BOOKS[k]={"exchange":name,"asset":asset,"quote":quote,"received":time.time(),
-                        "source_ts":stamp/1000 if stamp is not None else None,
-                        "bids": [list(x[:2]) for x in raw["bids"][:20]],
-                        "asks": [list(x[:2]) for x in raw["asks"][:20]],"feed":"ws" if ws else "rest"}
-                    HEALTH[k]="connected"; failures=0
-                    if not ws: await asyncio.sleep(3)
+                    book=normalized_book(raw,name,symbol,time.time(),"ws" if ws else "rest",
+                         request_seconds=None if ws else time.monotonic()-started,
+                         max_age=CONFIG["max_age_seconds"])
+                    BOOKS[k]=book
+                    HEALTH[k]="connected: "+book["feed"]
+                    failures=0
+                    if ws: ws_failures=0
+                    else: await asyncio.sleep(3)
                 except asyncio.CancelledError: raise
                 except Exception as e:
-                    BOOKS.pop(k,None); failures+=1; HEALTH[k]="retry: "+type(e).__name__
+                    BOOKS.pop(k,None); failures+=1
+                    if ws:
+                        ws_failures+=1
+                        if supports_rest and ws_failures>=2:
+                            next_ws=time.monotonic()+60
+                            ws_failures=0
+                    HEALTH[k]="retry: "+type(e).__name__
                     await asyncio.sleep(min(60,2**min(failures,6)))
         await asyncio.gather(*(watch(s) for s in symbols))
     except asyncio.CancelledError: raise
     except Exception as e:
-        HEALTH[name]="adapter unavailable: "+type(e).__name__
+        for k in keys: HEALTH[k]="adapter unavailable: "+type(e).__name__
         log.warning("%s: %s",name,type(e).__name__)
     finally:
-        if ex: await ex.close()
+        for k in keys: BOOKS.pop(k,None)
+        if ex:
+            try: await ex.close()
+            except Exception: log.warning("failed to close %s",name)
 
 async def supervise(name,symbols):
     while True:
@@ -103,8 +148,13 @@ async def demo_task():
 async def record_task():
     while True:
         if BOOKS:
-            try: await asyncio.to_thread(save,time.time(),list(BOOKS.values()),dict(FX))
-            except Exception: log.exception("snapshot write failed")
+            try:
+                now=time.time()
+                await asyncio.to_thread(save,now,list(BOOKS.values()),dict(FX))
+                STORAGE.update(last_write=now,error=None)
+            except Exception as exc:
+                STORAGE["error"]=type(exc).__name__
+                log.exception("snapshot write failed")
         await asyncio.sleep(CONFIG["snapshot_seconds"])
 
 @asynccontextmanager
@@ -129,38 +179,62 @@ async def scan(asset:str="BTC",size:float=Query(0,ge=0,le=100)):
     if asset not in CONFIG["size"]: raise HTTPException(400,"Unsupported asset")
     now=time.time()
     result=calculate(list(BOOKS.values()),dict(FX),now,CONFIG,asset,size or None)
-    result.update({"demo":DEMO,"as_of":now,"health":dict(HEALTH),"fx_source":FX.get("source","Unavailable"),"fx_date":FX.get("date"),"execution":"disabled"})
+    status=health_report()
+    result.update({"demo":DEMO,"as_of":now,"health":dict(HEALTH),"fx_source":FX.get("source","Unavailable"),"fx_date":FX.get("date"),"execution":"disabled",
+                   "data_ready":status["data_ready"],"comparable_assets":status["comparable_assets"],"storage":status["storage"]})
     return result
 
 @app.get("/api/replay")
 def replay(asset:str="BTC",minutes:int=Query(60,ge=1,le=1440),size:float=Query(0,ge=0,le=100),min_bps:float=Query(10,ge=0,le=1000)):
     if asset not in CONFIG["size"]:raise HTTPException(400,"Unsupported asset")
-    with db() as c:
-        frames=c.execute("SELECT ts,payload FROM snapshots WHERE demo=? AND ts>=? ORDER BY ts LIMIT 45000",(int(DEMO),time.time()-minutes*60)).fetchall()
-    # Signal at t, evaluate the same route at a later snapshot; no fill or cumulative P&L claims.
+    # Stream the bounded SQLite cursor rather than load 24 hours of full books into memory.
+    c=db()
+    frames=c.execute("SELECT ts,payload FROM snapshots WHERE demo=? AND ts>=? ORDER BY ts LIMIT 45000",(int(DEMO),time.time()-minutes*60))
+    # Signal at t; evaluate the same route only at a later snapshot.
     ledger=PaperLedger(CONFIG,asset)
     prev=None; signals=survived=0; misses=0; edges=[]; last_signal=0
-    for ts,payload in frames:
-        frame=json.loads(payload); routes=calculate(frame["books"],frame["fx"],ts,CONFIG,asset,size or None)["routes"]
-        same=[r for r in routes if r["status"]=="paper candidate"]
-        if prev and ts-prev[0]>=1:
-            key=prev[1]; current=next((r for r in same if (r["buy"],r["sell"],r["buy_quote"],r["sell_quote"])==key),None)
-            if ts-prev[0]>10 or current is None: misses+=1
-            elif current["net_pct"]*100>=min_bps:
-                survived+=1;edges.append(current["net_pct"]);ledger.execute(current,frame["fx"],ts)
-            else: misses+=1
-            prev=None
-        if prev is None and ts-last_signal>=10:
-            best=next((r for r in same if r["net_pct"]*100>=min_bps),None)
-            if best:
-                prev=(ts,(best["buy"],best["sell"],best["buy_quote"],best["sell_quote"]))
-                signals+=1; last_signal=ts
-    return {"demo":DEMO,"frames":len(frames),"signals":signals,"survived":survived,"misses":misses,
+    frame_count=0
+    try:
+        for ts,payload in frames:
+            frame_count+=1
+            frame=decode_snapshot(payload); routes=calculate(frame["books"],frame["fx"],ts,CONFIG,asset,size or None)["routes"]
+            same=[r for r in routes if r["status"]=="paper candidate"]
+            if prev and ts-prev[0]>=1:
+                key=prev[1]; current=next((r for r in same if (r["buy"],r["sell"],r["buy_quote"],r["sell_quote"])==key),None)
+                if ts-prev[0]>10 or current is None: misses+=1
+                elif current["net_pct"]*100>=min_bps:
+                    survived+=1;edges.append(current["net_pct"]);ledger.execute(current,frame["fx"],ts)
+                else: misses+=1
+                prev=None
+            if prev is None and ts-last_signal>=10:
+                best=next((r for r in same if r["net_pct"]*100>=min_bps),None)
+                if best:
+                    prev=(ts,(best["buy"],best["sell"],best["buy_quote"],best["sell_quote"]))
+                    signals+=1; last_signal=ts
+    finally:
+        c.close()
+    return {"demo":DEMO,"frames":frame_count,"signals":signals,"survived":survived,"misses":misses,
             "pending":int(prev is not None),"mean_surviving_net_pct":sum(edges)/len(edges) if edges else None,
             "method":"next snapshot (>=1s, <=10s); 10s cooldown; simulated paired fills only",**ledger.summary()}
 
+def health_report():
+    from engine import rate
+    now=time.time()
+    markets, comparable=coverage(list(BOOKS.values()),now,CONFIG)
+    recent_write=STORAGE["last_write"] is not None and now-STORAGE["last_write"] <= max(10,CONFIG["snapshot_seconds"]*4)
+    fx_ok=rate("EUR",FX,now) is not None
+    ready=all(comparable.values()) and fx_ok and recent_write and STORAGE["error"] is None
+    return {"demo":DEMO,"books":len(BOOKS),"feeds":dict(HEALTH),"fresh_markets":markets,
+            "comparable_assets":comparable,"fx_reference_available":fx_ok,
+            "storage":dict(STORAGE),"data_ready":ready,"execution":"disabled"}
+
 @app.get("/health")
-async def health():return {"demo":DEMO,"books":len(BOOKS),"feeds":dict(HEALTH)}
+async def health():return health_report()
+
+@app.get("/ready")
+async def readiness():
+    result=health_report()
+    return JSONResponse(result,status_code=200 if result["data_ready"] else 503)
 
 if __name__=="__main__":
     import uvicorn

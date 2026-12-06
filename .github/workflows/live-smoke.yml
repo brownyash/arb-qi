@@ -1,0 +1,43 @@
+name: Public feed validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'server.py'
+      - 'market_data.py'
+      - 'engine.py'
+      - 'config.json'
+      - 'requirements.txt'
+      - 'scripts/smoke.py'
+      - '.github/workflows/live-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Validate public feeds
+        shell: bash
+        env:
+          QI_EXCHANGES: kraken,coinbase,bitstamp,bitvavo
+          QI_DB: /tmp/qi-live.db
+        run: |
+          python server.py > server-live.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          python scripts/smoke.py --seconds 120 --output live-smoke-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-feed-report
+          path: |
+            live-smoke-report.json
+            server-live.log
+          retention-days: 7

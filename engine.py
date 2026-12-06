@@ -2,14 +2,15 @@
 from decimal import Decimal as D
 from itertools import permutations
 import math
+from market_data import positive_number
 
 def dec(x): return D(str(x))
 
 def walk(levels, amount):
     remaining, total = dec(amount), D(0)
     for price, quantity in levels:
-        p, q = dec(price), dec(quantity)
-        if p <= 0 or q <= 0: continue
+        try: p, q = positive_number(price), positive_number(quantity)
+        except ValueError: return None
         filled = min(q, remaining)
         total += filled*p
         remaining -= filled
@@ -22,16 +23,17 @@ def fresh(book, now, config):
                 (book.get("source_ts") is None or
                  -2 <= now-book["source_ts"] <= config["max_age_seconds"]) and
                 book["bids"] and book["asks"] and
-                dec(book["bids"][0][0]) <= dec(book["asks"][0][0]))
+                positive_number(book["bids"][0][0]) < positive_number(book["asks"][0][0]))
     except (ValueError, KeyError, TypeError, ArithmeticError): return False
 
 def rate(currency, fx, now):
     # ECB rates are quote currency units per EUR. They are indicative only.
     rates = fx.get("rates",{})
     if currency == "USD": return D(1)
-    if now-fx.get("received",0)>96*3600 or currency not in rates or "USD" not in rates:
+    if not 0<=now-fx.get("received",0)<=96*3600 or currency not in rates or "USD" not in rates:
         return None
-    return dec(rates["USD"])/dec(rates[currency])
+    try: return positive_number(rates["USD"])/positive_number(rates[currency])
+    except ValueError: return None
 
 def calculate(books, fx, now, config, asset, amount=None):
     qty = dec(amount if amount is not None else config["size"][asset])
@@ -43,7 +45,8 @@ def calculate(books, fx, now, config, asset, amount=None):
         q = b["quote"]; r = rate(q,fx,now); eur = rate("EUR",fx,now)
         ok = bool(fresh(b,now,config))
         if not b.get("bids") or not b.get("asks"): continue
-        bid, ask = dec(b["bids"][0][0]), dec(b["asks"][0][0])
+        try: bid, ask = positive_number(b["bids"][0][0]), positive_number(b["asks"][0][0])
+        except (ValueError,IndexError,TypeError): continue
         mid = (bid+ask)/2
         row = dict(exchange=b["exchange"], quote=q, native=float(mid), bid=float(bid),
                    ask=float(ask), usd=float(mid*r) if r else None,

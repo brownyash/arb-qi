@@ -20,6 +20,7 @@
   "max_skew_seconds": 2,
   "snapshot_seconds": 2,
   "retention_days": 14,
+  "min_free_disk_mb": 512,
   "size": {"BTC": 0.01, "ETH": 0.1},
   "min_net_bps": 10,
   "currency_trade_allowlist": ["USD", "EUR"],
