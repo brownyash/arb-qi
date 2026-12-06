@@ -62,3 +62,23 @@ Repository: `brownyash/arb-qi`. Run `python -m unittest discover -s tests -v`. C
 
 ## Phase 2: feed health
 Strict ordered, finite, positive, uncrossed depth snapshots; stale timestamps reject admission. The dashboard displays not-ready if comparable coverage, FX or storage is missing. REST-only adapters are supported where installed. Read the [deployment runbook](docs/DEPLOYMENT.md). Snapshots are compressed, old plain JSON rows remain readable, and a disk-space floor stops writes and makes readiness fail. No actual order submission exists.
+
+### Browser live price dashboard
+
+The dependency-free `browser-live/` frontend connects directly to the public
+Kraken, Coinbase Exchange, Bitstamp and Bitvavo WebSockets. Serve it locally:
+```sh
+python -m http.server 8080 --directory browser-live
+```
+Open http://localhost:8080. It displays BTC/ETH spot bid and ask in USD/EUR,
+converted midpoints and daily reference FX (Frankfurter). Quotes older than
+15 seconds are omitted from rankings; no demo fallback exists. Fee estimates
+are configurable and are not execution estimates. Cross-currency routes use
+reference FX only, not executable FX. No API keys or orders are involved.
+Feeds operate while the browser is open; the separate Python backend remains
+the intended 24/7 order-book, recording and replay service.
+
+```sh
+node --test tests/browser-live.test.mjs
+node scripts/browser-live-smoke.mjs  # requires exchange network access
+```

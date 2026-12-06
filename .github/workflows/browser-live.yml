@@ -1,0 +1,20 @@
+name: Browser live feeds
+on:
+  push:
+    paths:
+      - 'browser-live/**'
+      - 'tests/browser-live.test.mjs'
+      - 'scripts/browser-live-smoke.mjs'
+      - '.github/workflows/browser-live.yml'
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/browser-live.test.mjs
+      - run: node scripts/browser-live-smoke.mjs
