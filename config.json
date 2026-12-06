@@ -1,0 +1,28 @@
+{
+  "markets": {
+    "kraken": ["BTC/USD","BTC/EUR","ETH/USD","ETH/EUR"],
+    "coinbase": ["BTC/USD","BTC/EUR","ETH/USD","ETH/EUR"],
+    "bitstamp": ["BTC/USD","BTC/EUR","ETH/USD","ETH/EUR"],
+    "bitvavo": ["BTC/EUR","ETH/EUR"],
+    "bitflyer": ["BTC/JPY","ETH/JPY"],
+    "upbit": ["BTC/KRW","ETH/KRW"],
+    "bitso": ["BTC/MXN","ETH/MXN"],
+    "independentreserve": ["BTC/AUD","ETH/AUD"],
+    "luno": ["BTC/ZAR","ETH/ZAR"],
+    "bitbns": ["BTC/INR","ETH/INR"],
+    "binance": ["BTC/USDT","ETH/USDT"]
+  },
+  "fee_bps_estimate": 30,
+  "fee_bps_by_exchange": {},
+  "buffer_bps": 10,
+  "rebalance_bps_estimate": 10,
+  "max_age_seconds": 5,
+  "max_skew_seconds": 2,
+  "snapshot_seconds": 2,
+  "retention_days": 14,
+  "size": {"BTC": 0.01, "ETH": 0.1},
+  "min_net_bps": 10,
+  "currency_trade_allowlist": ["USD", "EUR"],
+  "trade_exchange_allowlist": [],
+  "inventory": {}
+}
