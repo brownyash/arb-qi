@@ -26,3 +26,31 @@ Do not expose the raw API publicly. Add authentication, TLS, ingress rate limits
 
 ## Operations
 Monitor disk usage, SQLite WAL growth and snapshot rate; 2-second full-depth snapshots can be many GB over 14 days. Snapshots are compressed, retention removes old rows, and the configured minimum free disk threshold stops new writes rather than silently filling the disk. Implement partitioned archival and WAL-aware monitoring before broad deployment. Export safely using SQLite backup, not by copying a live WAL database. Test restore and cold boot. Keep system time synchronized. Observe uptime over a full week; alert on /ready failures, errors, and low disk space. Keep API credentials and data out of public GitHub; no authenticated trading adapter is implemented in this phase.
+
+## Phase 3: durable paper journal
+
+The default configuration enables **hypothetical** continuous paper trading. Every
+persisted snapshot and its paper state update commit in one SQLite transaction.
+An eligible same-currency route creates a signal; the same route must still
+qualify 1–10 seconds later, with a per-asset 10-second signal cooldown. Estimated
+fees, reserves, full visible depth, finite synthetic inventory and timestamp
+checks apply. No exchange credentials or orders are used. BTC and ETH simulations
+have separate hypothetical capital pools and must not be combined as if they
+shared one wallet. No automatic transfer or rebalance is simulated.
+
+The backend dashboard exposes the signal/fill/miss journal at `/api/paper?asset=BTC`
+(and ETH). Balances, counters and most recent unresolved signal survive restarts.
+A changed paper policy or market universe starts a distinct session; the old
+session stays in the database. Demo and live-feed sessions never mix. Event history
+is pruned with snapshot retention; the cumulative counters and balances persist.
+Set `paper.enabled` to false to disable the simulation. Real execution is always disabled.
+
+The broader market configuration includes GBP, CAD and AUD alongside the existing
+regional exchanges. Availability is determined at runtime, never assumed; currency
+normalization depends on ECB coverage. The global CI observation reports fresh
+markets and failures from its runner location, not universal access.
+
+Deploy on a dedicated always-on computer (including a home mini-PC) or VM using
+the earlier Docker instructions. The existing browser-only hosted dashboard
+continues to provide its original live ticker view independently; it cannot
+display the local paper journal until an authenticated backend is deployed.

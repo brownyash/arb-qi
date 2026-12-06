@@ -1,16 +1,65 @@
 {
   "markets": {
-    "kraken": ["BTC/USD","BTC/EUR","ETH/USD","ETH/EUR"],
-    "coinbase": ["BTC/USD","BTC/EUR","ETH/USD","ETH/EUR"],
-    "bitstamp": ["BTC/USD","BTC/EUR","ETH/USD","ETH/EUR"],
-    "bitvavo": ["BTC/EUR","ETH/EUR"],
-    "bitflyer": ["BTC/JPY","ETH/JPY"],
-    "upbit": ["BTC/KRW","ETH/KRW"],
-    "bitso": ["BTC/MXN","ETH/MXN"],
-    "independentreserve": ["BTC/AUD","ETH/AUD"],
-    "luno": ["BTC/ZAR","ETH/ZAR"],
-    "bitbns": ["BTC/INR","ETH/INR"],
-    "binance": ["BTC/USDT","ETH/USDT"]
+    "kraken": [
+      "BTC/USD",
+      "BTC/EUR",
+      "ETH/USD",
+      "ETH/EUR",
+      "BTC/GBP",
+      "BTC/CAD",
+      "BTC/AUD",
+      "ETH/GBP",
+      "ETH/CAD",
+      "ETH/AUD"
+    ],
+    "coinbase": [
+      "BTC/USD",
+      "BTC/EUR",
+      "ETH/USD",
+      "ETH/EUR",
+      "BTC/GBP",
+      "ETH/GBP"
+    ],
+    "bitstamp": [
+      "BTC/USD",
+      "BTC/EUR",
+      "ETH/USD",
+      "ETH/EUR",
+      "BTC/GBP",
+      "ETH/GBP"
+    ],
+    "bitvavo": [
+      "BTC/EUR",
+      "ETH/EUR"
+    ],
+    "bitflyer": [
+      "BTC/JPY",
+      "ETH/JPY"
+    ],
+    "upbit": [
+      "BTC/KRW",
+      "ETH/KRW"
+    ],
+    "bitso": [
+      "BTC/MXN",
+      "ETH/MXN"
+    ],
+    "independentreserve": [
+      "BTC/AUD",
+      "ETH/AUD"
+    ],
+    "luno": [
+      "BTC/ZAR",
+      "ETH/ZAR"
+    ],
+    "bitbns": [
+      "BTC/INR",
+      "ETH/INR"
+    ],
+    "binance": [
+      "BTC/USDT",
+      "ETH/USDT"
+    ]
   },
   "fee_bps_estimate": 30,
   "fee_bps_by_exchange": {},
@@ -21,9 +70,21 @@
   "snapshot_seconds": 2,
   "retention_days": 14,
   "min_free_disk_mb": 512,
-  "size": {"BTC": 0.01, "ETH": 0.1},
+  "size": {
+    "BTC": 0.01,
+    "ETH": 0.1
+  },
   "min_net_bps": 10,
-  "currency_trade_allowlist": ["USD", "EUR"],
+  "currency_trade_allowlist": [
+    "USD",
+    "EUR"
+  ],
   "trade_exchange_allowlist": [],
-  "inventory": {}
+  "inventory": {},
+  "paper": {
+    "enabled": true,
+    "min_delay_seconds": 1,
+    "max_delay_seconds": 10,
+    "cooldown_seconds": 10
+  }
 }

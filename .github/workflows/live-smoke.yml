@@ -7,6 +7,8 @@ on:
       - 'server.py'
       - 'market_data.py'
       - 'engine.py'
+      - 'continuous_paper.py'
+      - 'paper.py'
       - 'config.json'
       - 'requirements.txt'
       - 'scripts/smoke.py'
@@ -33,6 +35,15 @@ jobs:
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           python scripts/smoke.py --seconds 120 --output live-smoke-report.json
+      - name: Observe worldwide market coverage
+        shell: bash
+        env:
+          QI_DB: /tmp/qi-global.db
+        run: |
+          python server.py > server-global.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          python scripts/smoke.py --seconds 120 --observe-seconds 45 --output global-smoke-report.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -40,4 +51,6 @@ jobs:
           path: |
             live-smoke-report.json
             server-live.log
+            global-smoke-report.json
+            server-global.log
           retention-days: 7

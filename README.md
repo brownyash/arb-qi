@@ -82,3 +82,13 @@ the intended 24/7 order-book, recording and replay service.
 node --test tests/browser-live.test.mjs
 node scripts/browser-live-smoke.mjs  # requires exchange network access
 ```
+
+### Continuous paper trading (Phase 3)
+
+The backend now transactionally persists hypothetical signals, delayed simulated
+paired fills, misses and synthetic wallet balances alongside the order-book
+snapshots. The backend dashboard shows the journal and summary; the read-only
+endpoint is `/api/paper?asset=BTC` (or ETH). Configurable paper policy uses a
+1–10 second confirmation window and 10-second cooldown. Configuration changes
+and demo/live modes create separate sessions. No actual trades, FX conversion
+or transfers are performed. See [deployment and operations](docs/DEPLOYMENT.md).

@@ -14,13 +14,16 @@ def main():
     ap.add_argument("--seconds",default=90,type=int)
     ap.add_argument("--output",default="smoke-report.json")
     ap.add_argument("--expect-demo",action="store_true")
+    ap.add_argument("--observe-seconds",type=int,default=0,help="Keep observing after first readiness, for regional feed discovery")
     args=ap.parse_args()
     if not 1<=args.seconds<=300:ap.error("seconds must be 1–300")
-    deadline=time.monotonic()+args.seconds
+    if not 0<=args.observe_seconds<args.seconds:ap.error("observe-seconds must be less than seconds")
+    started=time.monotonic();deadline=started+args.seconds
     report={"expected_mode":"demo" if args.expect_demo else "live","health":None,"checks":{},"passed":False}
     while time.monotonic()<deadline:
         try:
             status,health=request(args.base,"/ready")
+            report["passed"]=False
             report["health"]=health
             report["checks"]["readiness_http"]=status
             report["checks"]["mode_matches"]=health["demo"]==args.expect_demo
@@ -32,8 +35,13 @@ def main():
                     "routes":len(scan["routes"]),"demo":scan["demo"],"execution":scan["execution"]}
                 status,replay=request(args.base,"/api/replay?minutes=1")
                 report["checks"]["replay"]={"status":status,"frames":replay["frames"],"demo":replay["demo"]}
-                report["passed"]=all(v["status"]==200 and v["fresh_prices"]>=2 and v["demo"]==args.expect_demo and v["execution"]=="disabled" for v in (report["checks"]["BTC"],report["checks"]["ETH"])) and status==200 and replay["frames"]>0 and replay["demo"]==args.expect_demo
-                if report["passed"]:
+                for asset in ("BTC","ETH"):
+                    paper_status,paper=request(args.base,"/api/paper?asset="+asset)
+                    report["checks"]["paper_"+asset]={"status":paper_status,"enabled":paper["enabled"],"recorded":paper.get("state") is not None,
+                        "demo":paper["demo"],"execution":paper["execution"]}
+                paper_ok=all(v["status"]==200 and v["enabled"] and v["recorded"] and v["demo"]==args.expect_demo and v["execution"]=="disabled" for k,v in report["checks"].items() if k.startswith("paper_"))
+                report["passed"]=paper_ok and all(v["status"]==200 and v["fresh_prices"]>=2 and v["demo"]==args.expect_demo and v["execution"]=="disabled" for v in (report["checks"]["BTC"],report["checks"]["ETH"])) and status==200 and replay["frames"]>0 and replay["demo"]==args.expect_demo
+                if report["passed"] and time.monotonic()-started>=args.observe_seconds:
                     report.pop("error",None)
                     break
         except (OSError,ValueError,KeyError) as e:

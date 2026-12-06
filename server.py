@@ -5,6 +5,7 @@ from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from engine import calculate
 from paper import PaperLedger
+from continuous_paper import schema as paper_schema, process_frame, report as paper_report
 from market_data import normalized_book, coverage
 
 ROOT=Path(__file__).parent
@@ -25,6 +26,7 @@ def db():
     c.execute("PRAGMA journal_mode=WAL")
     c.execute("CREATE TABLE IF NOT EXISTS snapshots (id INTEGER PRIMARY KEY, ts REAL NOT NULL, demo INTEGER NOT NULL, payload TEXT NOT NULL)")
     c.execute("CREATE INDEX IF NOT EXISTS ix_snapshots ON snapshots(demo,ts)")
+    paper_schema(c)
     return c
 
 def save(now, books, fx):
@@ -36,7 +38,8 @@ def save(now, books, fx):
     c=db()
     try:
         with c:
-            c.execute("INSERT INTO snapshots(ts,demo,payload) VALUES (?,?,?)",(now,int(DEMO),payload))
+            cursor=c.execute("INSERT INTO snapshots(ts,demo,payload) VALUES (?,?,?)",(now,int(DEMO),payload))
+            process_frame(c,cursor.lastrowid,now,books,fx,CONFIG,DEMO)
             c.execute("DELETE FROM snapshots WHERE ts < ?",(now-CONFIG["retention_days"]*86400,))
     finally:
         c.close()
@@ -183,6 +186,13 @@ async def scan(asset:str="BTC",size:float=Query(0,ge=0,le=100)):
     result.update({"demo":DEMO,"as_of":now,"health":dict(HEALTH),"fx_source":FX.get("source","Unavailable"),"fx_date":FX.get("date"),"execution":"disabled",
                    "data_ready":status["data_ready"],"comparable_assets":status["comparable_assets"],"storage":status["storage"]})
     return result
+
+@app.get("/api/paper")
+def continuous_paper_report(asset:str="BTC",limit:int=Query(25,ge=1,le=100)):
+    if asset not in CONFIG["size"]:raise HTTPException(400,"Unsupported asset")
+    c=db()
+    try: return paper_report(c,CONFIG,DEMO,asset,limit)
+    finally: c.close()
 
 @app.get("/api/replay")
 def replay(asset:str="BTC",minutes:int=Query(60,ge=1,le=1440),size:float=Query(0,ge=0,le=100),min_bps:float=Query(10,ge=0,le=1000)):
