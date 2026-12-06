@@ -2,13 +2,15 @@ name: Public feed validation
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, "feature/prefunded-arbitrage"]
     paths:
       - 'server.py'
       - 'market_data.py'
       - 'engine.py'
       - 'continuous_paper.py'
       - 'paper.py'
+      - 'prefunded.py'
+      - 'tests/test_prefunded.py'
       - 'config.json'
       - 'requirements.txt'
       - 'scripts/smoke.py'

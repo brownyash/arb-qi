@@ -5,6 +5,7 @@ from fastapi import FastAPI, Query, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from engine import calculate
 from paper import PaperLedger
+from prefunded import PrefundedReplay
 from continuous_paper import schema as paper_schema, process_frame, report as paper_report
 from market_data import normalized_book, coverage
 
@@ -193,6 +194,18 @@ def continuous_paper_report(asset:str="BTC",limit:int=Query(25,ge=1,le=100)):
     c=db()
     try: return paper_report(c,CONFIG,DEMO,asset,limit)
     finally: c.close()
+
+@app.get("/api/prefunded/replay")
+def prefunded_replay(minutes:int=Query(60,ge=1,le=360)):
+    """Independent read-only experimental replay; no effect on continuous paper state."""
+    simulation=PrefundedReplay(CONFIG)
+    c=db()
+    try:
+        for ts,payload in c.execute("SELECT ts,payload FROM snapshots WHERE demo=? AND ts>=? ORDER BY ts,id LIMIT 15000",
+                                   (int(DEMO),time.time()-minutes*60)):
+            simulation.step(ts,decode_snapshot(payload)["books"])
+    finally:c.close()
+    return {"demo":DEMO,"window_minutes":minutes,**simulation.summary()}
 
 @app.get("/api/replay")
 def replay(asset:str="BTC",minutes:int=Query(60,ge=1,le=1440),size:float=Query(0,ge=0,le=100),min_bps:float=Query(10,ge=0,le=1000)):

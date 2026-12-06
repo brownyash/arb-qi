@@ -39,8 +39,11 @@ def main():
                     paper_status,paper=request(args.base,"/api/paper?asset="+asset)
                     report["checks"]["paper_"+asset]={"status":paper_status,"enabled":paper["enabled"],"recorded":paper.get("state") is not None,
                         "demo":paper["demo"],"execution":paper["execution"]}
+                sim_status,sim=request(args.base,"/api/prefunded/replay?minutes=1")
+                report["checks"]["prefunded"]={"status":sim_status,"frames":sim["frames"],"demo":sim["demo"],"execution":sim["execution"],"counts":sim["counts"]}
+                sim_ok=sim_status==200 and sim["frames"]>0 and sim["demo"]==args.expect_demo and sim["execution"]=="disabled"
                 paper_ok=all(v["status"]==200 and v["enabled"] and v["recorded"] and v["demo"]==args.expect_demo and v["execution"]=="disabled" for k,v in report["checks"].items() if k.startswith("paper_"))
-                report["passed"]=paper_ok and all(v["status"]==200 and v["fresh_prices"]>=2 and v["demo"]==args.expect_demo and v["execution"]=="disabled" for v in (report["checks"]["BTC"],report["checks"]["ETH"])) and status==200 and replay["frames"]>0 and replay["demo"]==args.expect_demo
+                report["passed"]=sim_ok and paper_ok and all(v["status"]==200 and v["fresh_prices"]>=2 and v["demo"]==args.expect_demo and v["execution"]=="disabled" for v in (report["checks"]["BTC"],report["checks"]["ETH"])) and status==200 and replay["frames"]>0 and replay["demo"]==args.expect_demo
                 if report["passed"] and time.monotonic()-started>=args.observe_seconds:
                     report.pop("error",None)
                     break

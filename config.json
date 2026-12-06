@@ -86,5 +86,26 @@
     "min_delay_seconds": 1,
     "max_delay_seconds": 10,
     "cooldown_seconds": 10
+  },
+  "prefunded": {
+    "venues": [
+      "kraken",
+      "coinbase",
+      "bitstamp",
+      "bitvavo"
+    ],
+    "starting_eur": 5000,
+    "starting_btc": 0.05,
+    "starting_eth": 0.5,
+    "buy_delay_seconds": 1,
+    "sell_delay_seconds": 2,
+    "deadline_seconds": 8,
+    "limit_bps": 5,
+    "recovery_limit_bps": 100,
+    "cooldown_seconds": 5,
+    "minimum_net_bps": 10,
+    "depth_fraction": 0.75,
+    "rebalance_fixed_eur": 2,
+    "rebalance_fiat_fixed_eur": 1
   }
 }

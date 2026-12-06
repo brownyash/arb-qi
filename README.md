@@ -92,3 +92,11 @@ endpoint is `/api/paper?asset=BTC` (or ETH). Configurable paper policy uses a
 1–10 second confirmation window and 10-second cooldown. Configuration changes
 and demo/live modes create separate sessions. No actual trades, FX conversion
 or transfers are performed. See [deployment and operations](docs/DEPLOYMENT.md).
+
+### Experimental pre-funded strategy (feature branch)
+
+See [strategy and verification gate](docs/PREFUNDED.md). The branch adds a
+read-only EUR spot replay using shared cash across BTC and ETH, independent
+delayed limit-order fills, bounded exposure recovery and indicative inventory
+settlement costs. Select the experimental replay in the local backend dashboard.
+No funds or orders are sent; do not merge before validation and review.
